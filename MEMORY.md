@@ -3,32 +3,33 @@
 Project memory across sessions. Maximum 50-70 lines.
 
 ## Current State
-- Spec `001-ForwardModel` is approved and fully IMPLEMENTED (8/8 tasks): Step 2 forward model, parameters → shadow.
-- `src/knn_shadow/metric.py`: `delta`, `deltaPrime`, `sigma`, `maxSpin`, `outerHorizon`, `validateParameters`, `validateParametersBatch`; constants `R_O_FACTOR = 5.0`, `THETA_O = π/2`, plus `fSinThO = sin(THETA_O)` and `fCosThO = 0.0` (hardcoded, since `cos(π/2) ≈ 6e-17` would leak a tiny error). Small helpers are `@njit`-compiled.
-- `src/knn_shadow/shadow.py`: `sinTheta`, `sinPsi`, `photonResidual`, `solvePhotonRadii`, `solvePhotonRadiiBatch`, `stereographicProjection`, `shadowBoundary` → single `(2N_r−2, 5)`, `shadowBoundaryBatch` → `(B, 2N_r−2, 5)`.
-- 105 tests green (`test_metric.py`, `test_shadow.py`, `test_benchmark.py`); `ruff check` clean; `ruff format --check` currently flags 2 files (comment spacing) — needs a format pass; no new dependencies.
+- Spec `001-ForwardModel` IMPLEMENTED (forward model: parameters → shadow).
+- Spec `002-Data-generation` IMPLEMENTED (9/9 tasks): mixture-prior sampler, Gaussian angle noise, SQLite+`.npy` storage, seeded split, driver.
+- `src/knn_shadow/metric.py`: `delta`, `deltaPrime`, `sigma`, `maxSpin`, `outerHorizon`, `validateParameters`, `validateParametersBatch`; constants `R_O_FACTOR=5.0`, `THETA_O=π/2`, `fSinThO`, `fCosThO=0.0` (hardcoded, avoids `cos(π/2)≈6e-17` leak). Small helpers `@njit`.
+- `src/knn_shadow/shadow.py`: `shadowBoundary`→`(2nR−2,5)`, `shadowBoundaryBatch`→`(B,2nR−2,5)`; `project=False` returns `(θ,ψ,r_p)`.
+- `src/knn_shadow/noise.py`: `applyNoise((N,2nR−2,3), σ, rng)`→`(N,2nR−2,5)` cols `(x,y,θ',ψ',r_p)`; `σ=0` skips the draw but still projects the raw angles.
+- `src/knn_shadow/data_generation.py`: `_makeRngs`, `_admissibleMask`, `_nearSpin`, `_safetyNetSpin`, `sampleParameters`, `_parseFailedRows`, `_computeBoundaries`, `splitAssign`, `storeDataset`, `loadDataset`, `_validateConfig`, `generateDataset`.
+- 171 tests green; `ruff check .` and `ruff format --check .` clean; no new dependencies.
 
 ## Decisions (and Why)
-- `m` is a free parameter; output `(x, y)` scale linearly with `m` (all lengths in units of `m`, `r_O = 5m`).
-- Sampling: only "uniform in `r_p`" (dropped "uniform in sky angle ψ"). Default `N_r = 128`, endpoints included; open sequence = `2·N_r − 2` points (endpoints shared between mirror halves).
-- ψ branch rule (locked): upper `ψ = arcsin(sin ψ)` (`cos ψ > 0`), lower `ψ = π − arcsin(sin ψ)` (`cos ψ < 0`), joined at `r_{p±}`, negative ψ wrapped `+2π` into `[0, 2π)`. Canonical order: `r_{p+}` → ascend upper half → `r_{p-}` → descend lower half (no repeated closing point). Both endpoint ψ are hardcoded exact (`π/2`, `3π/2`), since `arcsin(clip(±1))` can be ~1e-6 off for near-static spin.
-- Batch root solve raises `RuntimeError` naming the offending rows when the 8-step bracket expansion leaves `f(hi) ≥ 0` (mirrors the scalar path).
-- Schwarzschild anchor is finite-distance, NOT `3√3 m`: at `r_O=5m` the circle has `sin θ = 12√45/100 ≈ 0.804984` (plane radius `2 tan(θ/2) ≈ 1.0105 m`). `3√3 m` is the infinite-distance impact parameter.
-- Error convention: invalid params → `ValueError` (FR-2); root-solve failure for valid params → `RuntimeError` (FR-4).
-- Tolerance split (NFR-1): `r_{p±}` verified via residual + bracketing/monotonicity; angles/projection rel. `1e-9` (absolute near `|sin ψ|=1`). Clamp `sin θ`/`sin ψ` to `[−1,1]` before `arcsin`.
-- Root solve: single set via scalar `scipy.optimize.brentq` (robust, tight tolerance); batch via vectorized fixed-count (60) bisection, because `brentq` is scalar-only and forbids per-set loops.
-- numba: @njit only on the small, frequently-called helpers (delta, deltaPrime, sigma, maxSpin, outerHorizon in metric.py; sinTheta, sinPsi, photonResidual in shadow.py). Notebook testing showed the one-time compile cost is shorter than the time saved over subsequent calls, so it pays off.
-- The more complex functions (solvePhotonRadii, solvePhotonRadiiBatch, shadowBoundary, shadowBoundaryBatch, stereographicProjection) are left pure NumPy: their compilation time is much longer and they are called infrequently, so JIT is not worth it.
-- `ScalarOrArray` alias in `shadow.py` lets `sinTheta`/`sinPsi`/`photonResidual` broadcast over `(B,1)` parameter columns instead of duplicating batch formulas.
-- Benchmark baseline: ~0.27 ms/call (`N_r=128`), ~4.9 ms/batch (`B=100`).
+- Mixture prior over spin: `nNear=max(1,round(pNear·N))` near-singular atoms drawn last, uniform remainder; reject-and-resample inadmissible `(m,Q,l,a)`.
+- Master seed → `SeedSequence.spawn(3)` → sampler/noise/split child streams; gives bit-for-bit end-to-end reproducibility (FR-15, NFR-1).
+- Storage: SQLite (stdlib) table `samples` + single `.npy` float64 `(N,2nR−2,5)` cols `(x,y,θ',ψ',r_p)`; `id`=row index links metadata↔array.
+- FR-9 retry: parse `row(s) [...]` from the forward-model `RuntimeError`, resample only failing rows (class-preserving, ≤10 attempts then raise); `_computeBoundaries` returns `(arrParamsFinal, arrAngles)` so the driver stores the parameters actually used (not the pre-retry ones).
+- Single-projection flow: `shadowBoundaryBatch(..., project=False)`→`(θ,ψ,r_p)`, then `applyNoise` projects once to `(x,y)`.
+- Split: seeded `rng.permutation`, `nTrain=floor(0.8N)`, `nVal=floor(0.1N)`, test=remainder; `N≥10` enforced.
+- Overwrite refusal (NFR-5) checked in `generateDataset`/`storeDataset` before sampling; `bOverwrite=True` replaces.
+- Physics: `m` free, `(x,y)` scale with `m`; Schwarzschild anchor is the finite-distance circle `sinθ=12√45/100`, NOT `3√3 m`. ψ branches locked: upper `arcsin`, lower `π−arcsin`, endpoints exact `π/2`, `3π/2`.
 
 ## Lessons Learned and Mistakes to Avoid
-- Do NOT read `PROJECT_DESCRIPTION.md` unless explicitly told (AGENTS.md forbids it; contents outdated/wrong). Authoritative physics = `docs/physical_framework.md`.
-- `3√3 m` is a different quantity (infinite-distance impact parameter); don't use it as the forward-model anchor.
+- Do NOT read `PROJECT_DESCRIPTION.md` (outdated); authoritative physics = `docs/physical_framework.md`.
+- The forward model once projected `(x,y)` twice (in `shadowBoundary`/`Batch` and again in noise); fixed via the `project=False` flag — keep the single projection in `applyNoise`.
+- `3√3 m` is the infinite-distance impact parameter, a different radius; don't use it as the anchor.
 - Don't confuse spacetime `ϑ` with celestial-sphere `θ`.
-- The NUT parameter `l` triggers ruff E741; keep the physics name and annotate `# noqa: E741`.
-- Scalar helpers casting with `float(...)` blocked broadcasting; return arrays / use `np.asarray` in the inner path.
+- NUT parameter `l` trips ruff E741; keep the physics name with `# noqa: E741`.
+- Small helpers returning scalars blocked broadcasting; return arrays / use `np.asarray` in the inner path.
+- Retry resampling must propagate to storage: any function that resamples rows has to return the final arrays, otherwise metadata and shadow drift apart.
 
 ## Next Steps
-- Step 3 validation (limit tests + geodesic cross-check) or Step 4 data generation.
-- Update `src/knn_shadow/__init__.py` public exports if desired.
+- Step 5 (MCMC baseline) or Step 6 (NN estimator).
+- Step 3 forward-model validation (limit tests + geodesic cross-check) still skipped.

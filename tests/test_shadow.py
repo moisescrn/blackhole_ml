@@ -566,3 +566,25 @@ def testShadowBoundaryBatchRaisesWhenBracketNeverCloses(
     arrParams = np.array([[1.0, 0.0, 0.5, 0.0], [1.0, 0.0, -0.5, 0.0]])
     with pytest.raises(RuntimeError, match=r"row\(s\) \[0, 1\]"):
         shadowBoundaryBatch(arrParams, 8)
+
+
+def testShadowBoundaryWithoutProjectionReturnsAngles() -> None:
+    fM, fQ, fA, fL, fN = 1.0, 0.0, 0.5, 0.0, 16
+    arrFull = shadowBoundary(fM, fQ, fA, fL, fN)
+    arrAngles = shadowBoundary(fM, fQ, fA, fL, fN, project=False)
+    assert arrAngles.shape == (2 * fN - 2, 3)
+    assert arrAngles == pytest.approx(arrFull[:, 2:5], abs=1e-12)
+
+
+def testShadowBoundaryDefaultKeepsProjection() -> None:
+    fN = 16
+    assert shadowBoundary(1.0, 0.0, 0.5, 0.0, fN).shape == (2 * fN - 2, 5)
+
+
+def testShadowBoundaryBatchWithoutProjectionReturnsAngles() -> None:
+    arrParams = np.array(BATCH_SETS, dtype=np.float64)
+    fN = 16
+    arrFull = shadowBoundaryBatch(arrParams, fN)
+    arrAngles = shadowBoundaryBatch(arrParams, fN, project=False)
+    assert arrAngles.shape == (len(BATCH_SETS), 2 * fN - 2, 3)
+    assert arrAngles == pytest.approx(arrFull[..., 2:5], abs=1e-12)

@@ -206,8 +206,13 @@ def shadowBoundary(
     a: float,
     l: float,  # noqa: E741
     nR: int = 128,
+    project: bool = True,
 ) -> NDArray[np.float64]:
-    """Sample the shadow boundary as (2*nR-2, 5) rows (x, y, theta, psi, r_p)."""
+    """Sample the shadow boundary.
+
+    Returns (2*nR-2, 5) rows (x, y, theta, psi, r_p) when project is True,
+    else (2*nR-2, 3) rows (theta, psi, r_p).
+    """
     validateParameters(m, Q, a, l)
     if nR < 3:
         raise ValueError(f"nR must be at least 3, got nR={nR}.")
@@ -235,6 +240,8 @@ def shadowBoundary(
     thSeq = np.concatenate([thArr[idxUpper], thArr[[nR - 1]], thArr[idxLower]])
     psiSeq = np.concatenate([psiSeqUpper, [1.5 * np.pi], psiLower[idxLower]])
 
+    if not project:
+        return np.stack([thSeq, psiSeq, rSeq], axis=-1)
     fX, fY = stereographicProjection(thSeq, psiSeq)
     return np.stack([fX, fY, thSeq, psiSeq, rSeq], axis=-1)
 
@@ -242,8 +249,13 @@ def shadowBoundary(
 def shadowBoundaryBatch(
     arrParams: NDArray[np.float64],
     nR: int = 128,
+    project: bool = True,
 ) -> NDArray[np.float64]:
-    """Sample every parameter row as (B, 2*nR-2, 5) rows (x, y, theta, psi, r_p)."""
+    """Sample every parameter row.
+
+    Returns (B, 2*nR-2, 5) rows (x, y, theta, psi, r_p) when project is True,
+    else (B, 2*nR-2, 3) rows (theta, psi, r_p).
+    """
     validateParametersBatch(arrParams)
     if nR < 3:
         raise ValueError(f"nR must be at least 3, got nR={nR}.")
@@ -288,5 +300,7 @@ def shadowBoundaryBatch(
         axis=1,
     )
 
+    if not project:
+        return np.stack([thSeq, psiSeq, rSeq], axis=-1)
     fX, fY = stereographicProjection(thSeq, psiSeq)
     return np.stack([fX, fY, thSeq, psiSeq, rSeq], axis=-1)

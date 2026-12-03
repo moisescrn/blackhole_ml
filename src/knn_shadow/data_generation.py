@@ -5,6 +5,7 @@
 import os
 import re
 import sqlite3
+from collections.abc import Sequence
 
 import numpy as np
 from numpy.typing import NDArray
@@ -31,7 +32,7 @@ def _nearSpin(
     fAMax: NDArray[np.float64],
     kArr: NDArray[np.int64],
 ) -> NDArray[np.float64]:
-    """Map atom indices 0..3 to the four near-singular spins ({−,+}·a_max/1000, {−,+}·999·a_max/1000)."""
+    """Map atom indices 0-3 to the four near-singular spins."""
     fAMaxArr = np.asarray(fAMax, dtype=np.float64)
     kInt = np.asarray(kArr, dtype=np.int64)
     fMag = np.where(kInt >= 2, 999.0 * fAMaxArr / 1000.0, fAMaxArr / 1000.0)
@@ -159,12 +160,37 @@ def _computeBoundaries(
     raise RuntimeError(f"Forward model failed after 10 retries for rows {idxBad}.")
 
 
-def splitAssign(iN: int, rng: np.random.Generator) -> NDArray[np.int64]:
-    """Seeded 80/10/10 permutation split: 0=train, 1=val, 2=test."""
-    if iN < 10:
-        raise ValueError(f"Split requires at least 10 samples, got {iN}.")
-    iTrain = int(np.floor(0.8 * iN))
-    iVal = int(np.floor(0.1 * iN))
+def _validateSplitFrac(splitFrac: Sequence[float]) -> NDArray[np.float64]:
+    """Return the fractions as an array after checking length, sign and sum."""
+    arrFrac = np.asarray(splitFrac, dtype=np.float64)
+    if arrFrac.shape != (3,):
+        raise ValueError(
+            f"splitFrac must hold exactly 3 fractions, got shape {arrFrac.shape}."
+        )
+    if np.any(arrFrac < 0.0):
+        raise ValueError(f"splitFrac fractions must be non-negative, got {arrFrac}.")
+    if not np.isclose(np.sum(arrFrac), 1.0):
+        raise ValueError(
+            f"splitFrac fractions must sum to 1, got {np.sum(arrFrac)}."
+        )
+    return arrFrac
+
+
+def splitAssign(
+    iN: int,
+    rng: np.random.Generator,
+    splitFrac: Sequence[float] = (0.8, 0.1, 0.1),
+) -> NDArray[np.int64]:
+    """Seeded permutation split with caller fractions: 0=train, 1=val, 2=test."""
+    arrFrac = _validateSplitFrac(splitFrac)
+    iTrain = int(np.floor(arrFrac[0] * iN))
+    iVal = int(np.floor(arrFrac[1] * iN))
+    iTest = iN - iTrain - iVal
+    if min(iTrain, iVal, iTest) < 1:
+        raise ValueError(
+            "Split requires all three subsets to be non-empty: "
+            f"N={iN} gives train/val/test = {iTrain}/{iVal}/{iTest}."
+        )
     arrPerm = rng.permutation(iN)
     arrSplit = np.empty(iN, dtype=np.int64)
     arrSplit[arrPerm[:iTrain]] = 0  # train
@@ -311,7 +337,13 @@ def loadDataset(
     return arrParams, arrBoundary, arrSplit, cfgDict
 
 
-def _validateConfig(iN: int, iNR: int, fSigma: float, fPNear: float) -> None:
+def _validateConfig(
+    iN: int,
+    iNR: int,
+    fSigma: float,
+    fPNear: float,
+    splitFrac: Sequence[float] = (0.8, 0.1, 0.1),
+) -> None:
     """Reject dataset configurations the pipeline cannot honour."""
     if iN < 10:
         raise ValueError(f"Dataset requires at least 10 samples, got {iN}.")
@@ -321,6 +353,7 @@ def _validateConfig(iN: int, iNR: int, fSigma: float, fPNear: float) -> None:
         raise ValueError(f"fSigma must be non-negative, got fSigma={fSigma}.")
     if not 0.0 <= fPNear <= 1.0:
         raise ValueError(f"pNear must lie in [0, 1], got pNear={fPNear}.")
+    _validateSplitFrac(splitFrac)
 
 
 def generateDataset(
@@ -328,6 +361,7 @@ def generateDataset(
     fSigma: float,
     iNR: int = 128,
     fPNear: float = 0.05,
+    splitFrac: Sequence[float] = (0.8, 0.1, 0.1),
     iSeed: int = 0,
     sOutDir: str = "dataset",
     bOverwrite: bool = False,
@@ -337,7 +371,7 @@ def generateDataset(
     Bit-for-bit reproducibility is guaranteed only within the same environment
     (Python, NumPy and pseudo-random-generator versions).
     """
-    _validateConfig(iN, iNR, fSigma, fPNear)
+    _validateConfig(iN, iNR, fSigma, fPNear, splitFrac)
     sDbPath = os.path.join(sOutDir, "dataset.db")
     sNpyPath = os.path.join(sOutDir, "shadows.npy")
     # fail fast before the expensive sampling path
@@ -351,7 +385,7 @@ def generateDataset(
     arrParams, arrIsNear = sampleParameters(iN, fPNear, rngSampler)
     arrParams, arrAngles = _computeBoundaries(arrParams, arrIsNear, iNR, rngSampler)
     arrBoundary = applyNoise(arrAngles, fSigma, rngNoise)
-    arrSplit = splitAssign(iN, rngSplit)
+    arrSplit = splitAssign(iN, rngSplit, splitFrac)
     return storeDataset(
         sOutDir,
         arrParams,

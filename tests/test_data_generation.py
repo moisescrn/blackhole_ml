@@ -345,9 +345,9 @@ def testGenerateDatasetStoresResampledParamsAfterRetry(
 
 
 @pytest.mark.parametrize("iN", [0, 1, 9])
-def testSplitAssignRaisesBelowTen(iN: int) -> None:
+def testSplitAssignRaisesForEmptySubsets(iN: int) -> None:
     rng = _makeRngs(0)[2]
-    with pytest.raises(ValueError, match="at least 10"):
+    with pytest.raises(ValueError, match="non-empty"):
         splitAssign(iN, rng)
 
 
@@ -383,6 +383,40 @@ def testSplitAssignReproducible() -> None:
     np.testing.assert_array_equal(arrA, arrB)
     arrC = splitAssign(100, _makeRngs(43)[2])
     assert not np.array_equal(arrA, arrC)
+
+
+@pytest.mark.parametrize("iN", [100, 20])
+def testSplitAssignCustomFractions(iN: int) -> None:
+    splitFrac = (0.7, 0.15, 0.15)
+    arrSplit = splitAssign(iN, _makeRngs(0)[2], splitFrac)
+    assert arrSplit.shape == (iN,)
+    assert set(np.unique(arrSplit).tolist()) == {0, 1, 2}
+    iTrain = int(np.floor(0.7 * iN))
+    iVal = int(np.floor(0.15 * iN))
+    iTest = iN - iTrain - iVal
+    assert int(np.sum(arrSplit == 0)) == iTrain
+    assert int(np.sum(arrSplit == 1)) == iVal
+    assert int(np.sum(arrSplit == 2)) == iTest
+
+
+def testSplitAssignRejectsFractionsNotSummingToOne() -> None:
+    with pytest.raises(ValueError, match="sum"):
+        splitAssign(100, _makeRngs(0)[2], (0.8, 0.1, 0.05))
+
+
+def testSplitAssignRejectsNegativeFraction() -> None:
+    with pytest.raises(ValueError, match="non-negative"):
+        splitAssign(100, _makeRngs(0)[2], (0.9, 0.2, -0.1))
+
+
+def testSplitAssignRejectsWrongFractionCount() -> None:
+    with pytest.raises(ValueError, match="3"):
+        splitAssign(100, _makeRngs(0)[2], (0.5, 0.5))
+
+
+def testSplitAssignRejectsTooSmallNForFractions() -> None:
+    with pytest.raises(ValueError, match="non-empty"):
+        splitAssign(10, _makeRngs(0)[2], (0.9, 0.05, 0.05))
 
 
 def makeSyntheticDataset(
@@ -722,3 +756,30 @@ def testGenerateDatasetSingleBatchedCall(tmp_path: Path, monkeypatch) -> None:
 
     # One project=False batch of all N rows for a successful run.
     assert lstCalls == [(iN, False)]
+
+
+def testGenerateDatasetCustomSplitFractions(tmp_path: Path) -> None:
+    iN = 20
+    iNR = 4
+    splitFrac = (0.7, 0.15, 0.15)
+    sDbPath, sNpyPath = generateDataset(
+        iN, 0.0, iNR=iNR, splitFrac=splitFrac, iSeed=3, sOutDir=str(tmp_path / "ds")
+    )
+
+    _, _, arrSplit, _ = loadDataset(sDbPath, sNpyPath)
+    iTrain = int(np.floor(0.7 * iN))
+    iVal = int(np.floor(0.15 * iN))
+    iTest = iN - iTrain - iVal
+    assert int(np.sum(arrSplit == 0)) == iTrain
+    assert int(np.sum(arrSplit == 1)) == iVal
+    assert int(np.sum(arrSplit == 2)) == iTest
+
+
+def testGenerateDatasetRejectsInvalidSplitFractionsBeforeSampling(
+    tmp_path: Path,
+) -> None:
+    sOutDir = str(tmp_path / "out")
+    with pytest.raises(ValueError, match="sum"):
+        generateDataset(20, 0.0, iNR=4, splitFrac=(0.8, 0.1, 0.05), sOutDir=sOutDir)
+    assert not Path(sOutDir, "dataset.db").exists()
+    assert not Path(sOutDir, "shadows.npy").exists()

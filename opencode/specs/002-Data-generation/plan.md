@@ -98,8 +98,11 @@ def _computeBoundaries(
 # parse the row indices out of a Spec-001 RuntimeError message ("row(s) [i, j, ...]")
 def _parseFailedRows(fErr: RuntimeError) -> NDArray[np.int64]
 
-# seeded 80/10/10 permutation split → per-sample label 0/1/2 (train/val/test)
-def splitAssign(iN: int, rng: np.random.Generator) -> NDArray[np.int64]  # (N,)
+# seeded permutation split → per-sample label 0/1/2 (train/val/test) via splitFrac
+def splitAssign(
+    iN: int, rng: np.random.Generator,
+    splitFrac: Sequence[float] = (0.8, 0.1, 0.1),
+) -> NDArray[np.int64]                                   # (N,)
 
 # write SQLite metadata + single .npy; refuse overwrite unless bOverwrite (NFR-5)
 def storeDataset(
@@ -113,13 +116,17 @@ def loadDataset(
     sDbPath: str, sNpyPath: str,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.int64], dict]
 
-# validate N≥10, nR≥3, σ≥0, 0≤pNear≤1 → raise ValueError otherwise
-def _validateConfig(iN: int, iNR: int, fSigma: float, fPNear: float) -> None
+# validate nR≥3, σ≥0, 0≤pNear≤1, splitFrac (sum≈1, non-negative) → ValueError
+def _validateConfig(
+    iN: int, iNR: int, fSigma: float, fPNear: float,
+    splitFrac: Sequence[float],
+) -> None
 
 # top-level driver
 def generateDataset(
     iN: int, fSigma: float, iNR: int = 128, fPNear: float = 0.05,
     iSeed: int = 0, sOutDir: str = "dataset", bOverwrite: bool = False,
+    splitFrac: Sequence[float] = (0.8, 0.1, 0.1),
 ) -> tuple[str, str]                                  # (sDbPath, sNpyPath)
 ```
 
@@ -220,9 +227,12 @@ is always `(N, 2nR−2, 5)`.
 
 ### 3.5 Split (FR-12)
 ```
-splitAssign(iN, rng):
-    if iN < 10: raise ValueError
-    iTrain = floor(0.8·iN); iVal = floor(0.1·iN); iTest = iN − iTrain − iVal
+splitAssign(iN, rng, splitFrac):
+    if abs(sum(splitFrac) − 1.0) > 1e-9: raise ValueError      # sum ≈ 1
+    if any(f < 0 for f in splitFrac):  raise ValueError        # non-negative
+    iTrain = floor(splitFrac[0]·iN); iVal = floor(splitFrac[1]·iN)
+    iTest = iN − iTrain − iVal
+    if iTrain < 1 or iVal < 1 or iTest < 1: raise ValueError   # each subset non-empty
     arrPerm = rng.permutation(iN)
     arrSplit = empty(iN, int64)
     arrSplit[arrPerm[:iTrain]]           = 0   # train
@@ -255,14 +265,14 @@ also the SQLite `id` and the `.npy` slice `arrBoundary[i]` (FR-10, FR-11).
 
 ### 3.7 Driver (FR-14, FR-15, NFR-5)
 ```
-generateDataset(iN, fSigma, iNR, fPNear, iSeed, sOutDir, bOverwrite):
-    _validateConfig(iN, iNR, fSigma, fPNear)   # N≥10, nR≥3, σ≥0, 0≤pNear≤1 → ValueError
+generateDataset(iN, fSigma, iNR, fPNear, iSeed, sOutDir, bOverwrite, splitFrac):
+    _validateConfig(iN, iNR, fSigma, fPNear, splitFrac)   # nR≥3, σ≥0, 0≤pNear≤1, splitFrac sum≈1 & ≥0 → ValueError
     (check overwrite up front: fail fast, before any sampling)
     rngSampler, rngNoise, rngSplit = _makeRngs(iSeed)
     arrParams, arrIsNear = sampleParameters(iN, fPNear, rngSampler)
     arrAngles   = _computeBoundaries(arrParams, arrIsNear, iNR, fPNear, rngSampler)  # (N,2nR−2,3)
     arrBoundary = applyNoise(arrAngles, fSigma, rngNoise)                             # (N,2nR−2,5)
-    arrSplit    = splitAssign(iN, rngSplit)
+    arrSplit    = splitAssign(iN, rngSplit, splitFrac)
     return storeDataset(sOutDir, arrParams, arrBoundary, arrSplit, iSeed, fSigma, iNR, fPNear, bOverwrite)
 ```
 
@@ -276,21 +286,23 @@ applyNoise(arrAngles: NDArray, fSigma: float, rng: Generator) -> NDArray
 sampleParameters(iN: int, fPNear: float, rng: Generator) -> tuple[NDArray, NDArray]
 
 # split: → arrSplit (N,) in {0,1,2} = train/val/test
-splitAssign(iN: int, rng: Generator) -> NDArray
+splitAssign(iN: int, rng: Generator, splitFrac: Sequence[float] = (0.8, 0.1, 0.1)) -> NDArray
 
 # storage / reload
 storeDataset(sOutDir, arrParams, arrBoundary, arrSplit, iSeed, fSigma, iNR, fPNear, bOverwrite) -> (sDbPath, sNpyPath)
 loadDataset(sDbPath, sNpyPath) -> (arrParams, arrBoundary, arrSplit, cfgDict)
 
 # top level
-generateDataset(iN, fSigma, iNR=128, fPNear=0.05, iSeed=0, sOutDir="dataset", bOverwrite=False) -> (sDbPath, sNpyPath)
+generateDataset(iN, fSigma, iNR=128, fPNear=0.05, iSeed=0, sOutDir="dataset", bOverwrite=False, splitFrac=(0.8, 0.1, 0.1)) -> (sDbPath, sNpyPath)
 ```
 
 - Column order everywhere: parameters `(m, Q, a, l)`; boundary `(x, y, θ, ψ, r_p)`.
 - `θ`, `ψ` in radians; `(x, y)` dimensionless; `r_p` in units of `m`.
 - Error contract:
-  - `ValueError`: `N < 10` (FR-12), `N_r < 3` (FR-14), `σ < 0` (FR-6),
-    `pNear` outside `[0, 1]` (defensive; prevents `nNear > N`).
+  - `ValueError`: `N_r < 3` (FR-14), `σ < 0` (FR-6),
+    `pNear` outside `[0, 1]` (defensive; prevents `nNear > N`), and an invalid
+    `splitFrac` (FR-12): the three fractions do not sum to 1, any fraction is
+    negative, or a subset would be empty for the given `N`.
   - `FileExistsError`: writing to an existing `dataset.db` or `shadows.npy`
     without `bOverwrite=True` (NFR-5). Checked up front, before any sampling.
   - `RuntimeError`: forward-model retry exhaustion after 10 attempts (FR-9),
@@ -401,9 +413,12 @@ brackets = the FR/NFR each test covers.
   output is returned, only those rows are resampled (others unchanged), near
   rows stay near, and that >10 consecutive failures raise with the failing rows
   named. [FR-9]
-- `splitAssign`: `N < 10` raises `ValueError`; for `N ≥ 10` the three subsets
-  are disjoint, jointly cover `[0, N)`, have sizes
-  `floor(0.8N) / floor(0.1N) / N − …`; same seed → same labels. [FR-12]
+- `splitAssign`: an invalid `splitFrac` (sum ≠ 1, any fraction negative, or a
+  subset empty for the given `N`) raises `ValueError`; for a valid `splitFrac`
+  the three subsets are disjoint, jointly cover `[0, N)`, and have sizes
+  `floor(splitFrac[0]·N) / floor(splitFrac[1]·N) / N − …` (checked for the
+  default `(0.8, 0.1, 0.1)` and a custom e.g. `(0.5, 0.3, 0.2)`); same seed →
+  same labels. [FR-12]
 - Storage round-trip (tmp_path): generate `N=12` dataset; `loadDataset` returns
   params equal to the input, boundary bit-identical to `np.load`, split labels
   matching, config `{seed, N, sigma, N_r, pNear}` matching. [FR-10, FR-11]
@@ -412,8 +427,8 @@ brackets = the FR/NFR each test covers.
 - Overwrite refusal: second `generateDataset` to the same `sOutDir` without
   `bOverwrite` raises `FileExistsError`; with `bOverwrite=True` succeeds and
   never corrupts the earlier files. [NFR-5]
-- `N_r < 3` raises `ValueError`; `σ < 0` and `N < 10` raise before any file is
-  written. [FR-14, FR-6, FR-12]
+- `N_r < 3` raises `ValueError`; `σ < 0` and an invalid `splitFrac` raise before
+  any file is written. [FR-14, FR-6, FR-12]
 - End-to-end reproducibility: two `generateDataset` calls with the same seed
   produce byte-identical `shadows.npy` and row-identical `dataset.db`; the
   `σ=0` boundary equals the forward model's own projected boundary (the single

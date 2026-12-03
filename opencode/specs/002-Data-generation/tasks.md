@@ -52,11 +52,14 @@ authorised `project=False` flag to return angles only (Spec 001 FR-9/FR-10).
     failures → `RuntimeError` naming the rows.
 
 - [x] **T5. `splitAssign` + tests.** FR-12
-  - Done when: `splitAssign(iN, rng)` raises `ValueError` for `N<10` and
-    otherwise returns an `(N,)` array in `{0,1,2}` via `rng.permutation` with
-    `nTrain=floor(0.8N)`, `nVal=floor(0.1N)`, `nTest=N−nTrain−nVal`; `tests/
+  - Done when: `splitAssign(iN, rng, splitFrac=(0.8, 0.1, 0.1))` raises
+    `ValueError` for an invalid `splitFrac` (sum ≠ 1, any fraction negative, or
+    a subset empty for the given `N`) and otherwise returns an `(N,)` array in
+    `{0,1,2}` via `rng.permutation` with `nTrain=floor(splitFrac[0]·N)`,
+    `nVal=floor(splitFrac[1]·N)`, `nTest=N−nTrain−nVal`; `tests/
     test_data_generation.py` is green and checks: disjoint subsets jointly
-    covering `[0,N)`, exact sizes, same seed → same labels.
+    covering `[0,N)`, exact sizes for the default `(0.8,0.1,0.1)` and a custom
+    `(0.5,0.3,0.2)`, invalid fractions raise, and same seed → same labels.
 
 - [x] **T6. `storeDataset` (SQLite + `.npy`) with overwrite refusal + tests.** FR-10, FR-11, NFR-5
   - Done when: `storeDataset` writes `shadows.npy` (single float64
@@ -79,15 +82,16 @@ authorised `project=False` flag to return angles only (Spec 001 FR-9/FR-10).
 
 - [x] **T8. `generateDataset` driver + `_validateConfig` + tests.** FR-14, FR-6, FR-12, NFR-3
   - Done when: `generateDataset(iN, fSigma, iNR=128, fPNear=0.05, iSeed=0,
-    sOutDir, bOverwrite=False)` wires seed topology → `sampleParameters` →
-    `_computeBoundaries` (`project=False`, returns `(N, 2nR−2, 3)` angles) →
-    `applyNoise` (returns `(N, 2nR−2, 5)` projected boundary) → `splitAssign` →
-    `storeDataset` and
+    sOutDir, bOverwrite=False, splitFrac=(0.8, 0.1, 0.1))` wires seed topology →
+    `sampleParameters` → `_computeBoundaries` (`project=False`, returns
+    `(N, 2nR−2, 3)` angles) → `applyNoise` (returns `(N, 2nR−2, 5)` projected
+    boundary) → `splitAssign` (passing `splitFrac`) → `storeDataset` and
     returns `(sDbPath, sNpyPath)`; `_validateConfig` raises `ValueError` for
-    `N<10`, `N_r<3`, `σ<0`, and `pNear∉[0,1]`, and the overwrite check runs
-    before any sampling; `tests/test_data_generation.py` is green and checks:
-    the validation errors raise with no files written, and a full
-    `generateDataset` run produces both artifacts with the expected shapes.
+    `N_r<3`, `σ<0`, `pNear∉[0,1]`, and an invalid `splitFrac` (sum ≠ 1 or any
+    fraction negative), and the overwrite check runs before any sampling;
+    `tests/test_data_generation.py` is green and checks: the validation errors
+    raise with no files written, and a full `generateDataset` run produces both
+    artifacts with the expected shapes.
 
 - [x] **T9. End-to-end reproducibility + noiseless mode + full verification.** FR-13, FR-15, NFR-1, NFR-2, NFR-4
   - Done when: `tests/test_data_generation.py` verifies that two

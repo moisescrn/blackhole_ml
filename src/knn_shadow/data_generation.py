@@ -363,7 +363,7 @@ def generateDataset(
     fPNear: float = 0.05,
     splitFrac: Sequence[float] = (0.8, 0.1, 0.1),
     iSeed: int = 0,
-    sOutDir: str = "dataset",
+    sOutDir: str = "data",
     bOverwrite: bool = False,
 ) -> tuple[str, str]:
     """Sample parameters, compute noisy boundaries, split and store them.

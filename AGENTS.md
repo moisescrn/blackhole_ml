@@ -20,6 +20,7 @@ blackhole-ml/
 │   └── train.py
 ├── notebooks/              # analysis and figures
 ├── tests/                  # pytest
+├── data/                   # datasets 
 ├── docs/                   # physical set up and math notes (equations to be used)
 ├── pyproject.toml
 ├── Dockerfile
@@ -28,6 +29,7 @@ blackhole-ml/
 │   ├── docs/constitution.md
 └── └── specs/             
 ```
+in data/ the databases are stored in folders of the form `Nnum_Pnumb`, which means that the dataset stored in it has `num` different blackhole shadows, each one drawn by `numb` points.
 
 ## Commands
 - The .py-scripts to be run depend on which step we are in

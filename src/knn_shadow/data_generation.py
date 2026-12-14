@@ -15,7 +15,7 @@ from knn_shadow.noise import applyNoise
 from knn_shadow.shadow import shadowBoundaryBatch
 
 
-def _makeRngs( # random number generator (RNG)
+def _makeRngs(  # random number generator (RNG)
     iSeed: int,
 ) -> tuple[np.random.Generator, np.random.Generator, np.random.Generator]:
     """Spawn sampler, noise and split generators from one master seed."""

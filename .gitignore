@@ -14,5 +14,8 @@ wheels/
 data/
 *.db
 
+# Jupyter notebooks output
+out_mcmc/
+
 # Personal notes about the project
 PROJECT_DESCRIPTION.md

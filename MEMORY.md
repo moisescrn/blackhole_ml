@@ -29,7 +29,7 @@ Project memory across sessions. Maximum 50-70 lines.
 - emcee 3.1.6 copies the global `np.random` state in `EnsembleSampler.__init__`; reseed BEFORE construction (never after) for determinism.
 - emcee's built-in moves evaluate half the ensemble per step (two `(nW/2,3)` calls, not one `(nW,3)`); count calls accordingly in tests.
 - `emcee.autocorr.integrated_time` must receive the ENSEMBLE `(steps, walkers, dims)` (default `has_walkers=True`) for a walker-aware τ; flattening with `has_walkers=False` collapses τ to ≈1 and hides the correlation.
-- `corner` 2.3.0 rejects nested `truths` lists → manual overlay: diagonal `axvline`; lower-triangle 2-D panel `(i,j)` gets `axvline` (column param `j`) + `axhline` (row param `i`).
+- `cornerPlot` overlays the FOLDED magnitudes `|Q|`/`|l|` and signed `a` as red dashed truth lines on a blue posterior, with a single `fig.suptitle` `TRUE (m,Q,a,l)=(m,|Q|,a,|l|)` and no per-diagonal titles (the earlier ±-folded dual-sign overlay was dropped).
 - `shadowBoundaryBatch` raises BOTH `ValueError` (invalid set) and `RuntimeError` (root solve); row isolation parses `row(s) [...]` from either and marks ALL working rows bad if the message is unparseable.
 - The forward model once projected `(x,y)` twice (in `shadowBoundary`/`Batch` and again in noise); fixed via `project=False` — keep the single projection in `applyNoise`.
 - `3√3 m` is the infinite-distance impact parameter, a different radius; don't use it as the Schwarzschild anchor (that is `sinθ=12√45/100`).
@@ -40,4 +40,3 @@ Project memory across sessions. Maximum 50-70 lines.
 
 ## Next Steps
 - Step 6 (neural-network estimator) and its comparison against this baseline.
-- Step 3 forward-model validation (limit tests + geodesic cross-check) still skipped.

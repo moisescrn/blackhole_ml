@@ -9,6 +9,7 @@ from collections.abc import Sequence
 import corner
 import emcee
 import numpy as np
+from matplotlib.ticker import ScalarFormatter
 from numpy.typing import NDArray
 
 from knn_shadow.data_generation import _parseFailedRows, loadDataset
@@ -243,47 +244,56 @@ def foldedCoverage(
 
 def cornerPlot(
     arrSamples: NDArray[np.float64],
-    lstTruths: list,
+    arrTrue: Sequence[float],
     sOutPath: str,
 ) -> None:
-    """Corner plot of (Q, a, l) with the sign-degenerate truths overlaid."""
+    """Corner plot of (Q, a, l) with a top title carrying true (m, Q, a, l)."""
+    fM, fQTrue, fATrue, fLTrue = (float(v) for v in arrTrue)
+    #lstTruths = [[-fQTrue, fQTrue], fATrue, [-fLTrue, fLTrue]]
+    lstTruths = [abs(fQTrue), fATrue, abs(fLTrue)]
     lstLabels = ["Q", "a", "l"]
-    try:
-        # Nested truths draw both sign modes of Q and l
-        fig = corner.corner(
-            arrSamples,
-            labels=lstLabels,
-            truths=lstTruths,
-            show_titles=True,
-            quantiles=[0.16, 0.5, 0.84],
-        )
-    except (TypeError, ValueError):
-        # Installed corner rejects nested truths: draw the overlays manually
-        fig = corner.corner(
-            arrSamples,
-            labels=lstLabels,
-            show_titles=True,
-            quantiles=[0.16, 0.5, 0.84],
-        )
-        iNDim = arrSamples.shape[1]
-        arrAxes = np.array(fig.axes).reshape(iNDim, iNDim)
-        for i in range(iNDim):
-            for j in range(iNDim):
-                ax = arrAxes[i, j]
-                if i == j:
-                    for fTruth in np.atleast_1d(lstTruths[i]):  # scalars: one line
-                        ax.axvline(
-                            float(fTruth), color="k", linestyle="--", linewidth=1.0
-                        )
-                elif i > j:  # 2-D panel: y = parameter i, x = parameter j
-                    for fTruth in np.atleast_1d(lstTruths[j]):
-                        ax.axvline(
-                            float(fTruth), color="k", linestyle="--", linewidth=1.0
-                        )
-                    for fTruth in np.atleast_1d(lstTruths[i]):
-                        ax.axhline(
-                            float(fTruth), color="k", linestyle="--", linewidth=1.0
-                        )
+    iNDim = arrSamples.shape[1]
+    fig = corner.corner(
+        arrSamples,
+        labels=lstLabels,
+        truths=lstTruths,
+        quantiles=[0.16, 0.5, 0.84],
+        color="tab:blue",
+    )
+    # Nested truths (both sign modes of Q and l) are rejected by corner
+    # Show true values in the plots
+    arrAxes = np.array(fig.axes).reshape(iNDim, iNDim)
+    for i in range(iNDim):
+        for j in range(iNDim):
+            ax = arrAxes[i, j]
+            if i == j:
+                for fTruth in np.atleast_1d(lstTruths[i]):  # scalars: one line
+                    ax.axvline(
+                        float(fTruth),
+                        color="tab:red",
+                        linestyle="--",
+                        linewidth=1.0,
+                    )
+            elif i > j:  # 2-D panel: y = parameter i, x = parameter j
+                for fTruth in np.atleast_1d(lstTruths[j]):
+                    ax.axvline(
+                        float(fTruth),
+                        color="tab:red",
+                        linestyle="--",
+                        linewidth=1.0,
+                    )
+                for fTruth in np.atleast_1d(lstTruths[i]):
+                    ax.axhline(
+                        float(fTruth),
+                        color="tab:red",
+                        linestyle="--",
+                        linewidth=1.0,
+                    )
+    # Add title
+    fig.suptitle(
+        f"TRUE (m, |Q|, a, |l|) = ({fM:.3g}, {lstTruths[0]:.3g}, {lstTruths[1]:.3g}, {lstTruths[2]:.3g})",
+        fontsize=12,
+    )
     fig.savefig(sOutPath)
 
 
@@ -329,7 +339,7 @@ def runBaseline(
         dictCov = foldedCoverage(arrQ, arrL, arrA, fQ, fL, fA)
         cornerPlot(
             res["samples"],
-            [[-fQ, fQ], fA, [-fL, fL]],
+            (fM, fQ, fA, fL),
             os.path.join(sOutDir, f"corner_{iIdx}.png"),
         )
         lstReports.append(

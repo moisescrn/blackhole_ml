@@ -9,7 +9,6 @@ from collections.abc import Sequence
 import corner
 import emcee
 import numpy as np
-from matplotlib.ticker import ScalarFormatter
 from numpy.typing import NDArray
 
 from knn_shadow.data_generation import _parseFailedRows, loadDataset
@@ -249,7 +248,7 @@ def cornerPlot(
 ) -> None:
     """Corner plot of (Q, a, l) with a top title carrying true (m, Q, a, l)."""
     fM, fQTrue, fATrue, fLTrue = (float(v) for v in arrTrue)
-    #lstTruths = [[-fQTrue, fQTrue], fATrue, [-fLTrue, fLTrue]]
+    # lstTruths = [[-fQTrue, fQTrue], fATrue, [-fLTrue, fLTrue]]
     lstTruths = [abs(fQTrue), fATrue, abs(fLTrue)]
     lstLabels = ["Q", "a", "l"]
     iNDim = arrSamples.shape[1]
@@ -291,7 +290,9 @@ def cornerPlot(
                     )
     # Add title
     fig.suptitle(
-        f"TRUE (m, |Q|, a, |l|) = ({fM:.3g}, {lstTruths[0]:.3g}, {lstTruths[1]:.3g}, {lstTruths[2]:.3g})",
+        f"TRUE (m, |Q|, a, |l|) = "
+        f"({fM:.3g}, {lstTruths[0]:.3g}, {lstTruths[1]:.3g}, "
+        f"{lstTruths[2]:.3g})",
         fontsize=12,
     )
     fig.savefig(sOutPath)

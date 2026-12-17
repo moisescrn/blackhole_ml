@@ -637,6 +637,7 @@ def testCornerPlotWritesANonEmptyPngWithTruthLines(tmp_path: Path) -> None:
             sum(_isTruthLine(objLine) for objLine in arrAxes[i, i].lines)
             for i in range(arrSamples.shape[1])
         ]
+        assert lstDiag == [1] * arrSamples.shape[1]
 
         for i in range(arrSamples.shape[1]):
             for j in range(i):
@@ -653,6 +654,8 @@ def testCornerPlotWritesANonEmptyPngWithTruthLines(tmp_path: Path) -> None:
                     objLine.get_ydata()[0] == objLine.get_ydata()[1]
                     for objLine in lstOnPanel
                 )
+                assert nVertical == 1
+                assert nHorizontal == 1
     finally:
         plt.close(fig)
 

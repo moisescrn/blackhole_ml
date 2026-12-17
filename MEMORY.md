@@ -10,7 +10,8 @@ Project memory across sessions. Maximum 50-70 lines.
 - `src/knn_shadow/shadow.py`: `shadowBoundary`→`(2nR−2,5)`, `shadowBoundaryBatch`→`(B,2nR−2,5)`; `project=False` returns `(θ,ψ,r_p)`.
 - `src/knn_shadow/noise.py`: `applyNoise((N,2nR−2,3), σ, rng)`→`(N,2nR−2,5)` cols `(x,y,θ',ψ',r_p)`; `σ=0` skips the draw but still projects the raw angles.
 - `src/knn_shadow/data_generation.py`: `_makeRngs`, `_admissibleMask`, `_nearSpin`, `_safetyNetSpin`, `sampleParameters`, `_parseFailedRows`, `_computeBoundaries`, `splitAssign`, `storeDataset`, `loadDataset`, `_validateConfig`, `generateDataset`.
-- 231 tests green; `ruff check .` and `ruff format --check .` clean; no new dependency beyond the declared `corner`/`emcee`.
+- Spec `004-Neural-estimator` IMPLEMENTED (9/9 tasks): `inference/model.py` (`NeuralEstimator`, `CNNEstimator` optional, `ACTIVATIONS`, `buildModel`) and `inference/train.py` (`flattenXY`, `computeTargets`, `fitNormalization`/`applyNormalization`/`invertNormalization`, `trainModel`, `evaluate`, `writeResults`, `_validateConfig`, `trainEstimator`).
+- 271 tests green; new `inference/model.py`, `inference/train.py`, `tests/test_model.py`, `tests/test_train.py` ruff-check/format clean; no new dependency (torch already declared, CPU-only). Pre-existing lint/format deviations remain in spec-003 `inference/mcmc.py`/`tests/test_mcmc.py` and the 004 `plan.md` code block (untouched).
 
 ## Decisions (and Why)
 - Likelihood in ANGLE space: plain θ residual + circular ψ residual, fixed σ, additive constant dropped (σ fixed → constant only matters for the evidence, out of scope).
@@ -23,8 +24,13 @@ Project memory across sessions. Maximum 50-70 lines.
 - Master seed → `SeedSequence.spawn` child streams (sampler/noise/split, and per MCMC chain): bit-for-bit reproducibility.
 - Storage: SQLite (stdlib) `samples` table + one `.npy` float64 `(N,2nR−2,5)`; `id`=row index links metadata↔array.
 - Single-projection flow: `shadowBoundaryBatch(..., project=False)`→`(θ,ψ,r_p)`, then `applyNoise` projects once to `(x,y)`.
+- Spec 004 targets: folded `(|Q/m|, a/m, |l/m|)` (`Q`,`l` signs unidentifiable, `a` signed, `m` never predicted); input flatten `(N,2M)` interleaved `[x0,y0,…]` from `(x,y)` only.
+- Spec 004 training: per-parameter train-only z-score (population std, leakage guard) + MSE (mean) + Adam; early stopping strict decrease (`val < best − minDelta`) with best-val weights retained; one seed (`torch.manual_seed` + DataLoader `Generator`).
+- Per-run artifacts `{out_dir}/{run_id}/{run_id}.json` + `.pt` (config, dataset identity, normalization stats, loss history, per-param val/test MAE/RMSE); existing run without `overwrite=True` → `FileExistsError` fail-fast.
+- No numba in Spec 004: torch loop already tensorized; data prep is one-shot vectorized NumPy (below the "≥3 uses + worth it" bar).
 
 ## Lessons Learned and Mistakes to Avoid
+- JSON serialization of NumPy arrays needs `.tolist()` (and `allow_nan=False`); constant columns can round to a tiny nonzero std, so `fitNormalization` rejects zero spread too.
 - Do NOT read `PROJECT_DESCRIPTION.md` (outdated); authoritative physics = `docs/physical_framework.md`.
 - emcee 3.1.6 copies the global `np.random` state in `EnsembleSampler.__init__`; reseed BEFORE construction (never after) for determinism.
 - emcee's built-in moves evaluate half the ensemble per step (two `(nW/2,3)` calls, not one `(nW,3)`); count calls accordingly in tests.
@@ -39,4 +45,4 @@ Project memory across sessions. Maximum 50-70 lines.
 - Retry resampling must propagate to storage: any function that resamples rows has to return the final arrays, otherwise metadata and shadow drift apart.
 
 ## Next Steps
-- Step 6 (neural-network estimator) and its comparison against this baseline.
+- Step 7: comparison/degeneracy analysis (MCMC baseline vs neural estimator); Step 3 forward-model validation still skipped.
